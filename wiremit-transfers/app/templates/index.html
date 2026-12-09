@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Wiremit Transfers</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Wiremit Transfers</h1>
+        <p>USD 10.00 to USD 1,000.00 | 3% fee (minimum USD 2.00)</p>
+      </div>
+      <div id="health-status" class="health-pill">Checking API...</div>
+    </header>
+
+    <main>
+      <div class="grid">
+        <section class="card">
+          <h2>Send Money</h2>
+          <form id="transfer-form">
+            <div class="form-row">
+              <label for="customer-select">Customer</label>
+              <select id="customer-select" required></select>
+            </div>
+
+            <div class="form-row">
+              <label for="recipient-select">Saved Recipient</label>
+              <select id="recipient-select" required></select>
+            </div>
+
+            <div class="form-row">
+              <label for="amount-input">Amount (USD)</label>
+              <input id="amount-input" type="number" step="0.01" value="100.00" required>
+            </div>
+
+            <div class="summary-box" id="fee-preview">
+              Fee: $3.00 | Total to pay: $103.00
+            </div>
+
+            <button type="submit">Send Transfer</button>
+            <p class="message" id="form-message"></p>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>Manage Customers &amp; Recipients</h2>
+          <p class="note">Use fictional test details only (do not enter real customer data).</p>
+
+          <details>
+            <summary>Add New Customer</summary>
+            <form id="customer-form">
+              <div class="form-row">
+                <label for="cust-name">Full Name</label>
+                <input id="cust-name" type="text" placeholder="e.g. Nyasha Banda" required>
+              </div>
+              <div class="form-row">
+                <label for="cust-email">Email</label>
+                <input id="cust-email" type="email" placeholder="e.g. nyasha.banda@example.com" required>
+              </div>
+              <div class="form-row">
+                <label for="cust-phone">Phone</label>
+                <input id="cust-phone" type="text" placeholder="e.g. +263770001099" required>
+              </div>
+              <button type="submit">Save Customer</button>
+              <p class="message" id="customer-message"></p>
+            </form>
+          </details>
+
+          <details open>
+            <summary>Add Recipient for Selected Customer</summary>
+            <form id="recipient-form">
+              <div class="form-row">
+                <label for="rec-name">Recipient Full Name</label>
+                <input id="rec-name" type="text" placeholder="e.g. Tariro Mupfumi" required>
+              </div>
+              <div class="form-row">
+                <label for="rec-phone">Recipient Phone</label>
+                <input id="rec-phone" type="text" placeholder="e.g. +27820009900" required>
+              </div>
+              <div class="form-row">
+                <label for="rec-country">Country</label>
+                <input id="rec-country" type="text" placeholder="e.g. South Africa" required>
+              </div>
+              <button type="submit">Save Recipient</button>
+              <p class="message" id="recipient-message"></p>
+            </form>
+          </details>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="toolbar">
+          <h2 id="history-heading">Transfer History</h2>
+          <div class="filter-group">
+            <label for="status-filter">Status:</label>
+            <select id="status-filter">
+              <option value="">All</option>
+              <option value="PENDING">PENDING</option>
+              <option value="PAID">PAID</option>
+              <option value="FAILED">FAILED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Recipient</th>
+                <th>Amount</th>
+                <th>Fee</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th>Created</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="transfers-body">
+              <tr>
+                <td colspan="8">Loading transfers...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="detail-box" id="transfer-detail" hidden></div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const healthStatus = document.getElementById("health-status");
+    const customerSelect = document.getElementById("customer-select");
+    const recipientSelect = document.getElementById("recipient-select");
+    const amountInput = document.getElementById("amount-input");
+    const feePreview = document.getElementById("fee-preview");
+    const formMessage = document.getElementById("form-message");
+    const customerForm = document.getElementById("customer-form");
+    const customerMessage = document.getElementById("customer-message");
+    const recipientForm = document.getElementById("recipient-form");
+    const recipientMessage = document.getElementById("recipient-message");
+    const statusFilter = document.getElementById("status-filter");
+    const historyHeading = document.getElementById("history-heading");
+    const transfersBody = document.getElementById("transfers-body");
+    const transferForm = document.getElementById("transfer-form");
+    const transferDetail = document.getElementById("transfer-detail");
+
+    function setMsg(el, text, isError) {
+      el.textContent = text;
+      el.className = text ? (isError ? "message error" : "message ok") : "message";
+    }
+
+    function updatePreview() {
+      const amount = parseFloat(amountInput.value);
+      if (isNaN(amount) || amount <= 0) {
+        feePreview.textContent = "Enter an amount between $10.00 and $1,000.00";
+        return;
+      }
+      let fee = Math.round(amount * 0.03 * 100) / 100;
+      if (fee < 2) {
+        fee = 2;
+      }
+      const total = amount + fee;
+      feePreview.textContent = "Fee: $" + fee.toFixed(2) + " | Total to pay: $" + total.toFixed(2);
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        if (res.ok) {
+          healthStatus.textContent = "API & MySQL: Connected";
+          healthStatus.className = "health-pill ok";
+        } else {
+          healthStatus.textContent = "MySQL: Unreachable";
+          healthStatus.className = "health-pill error";
+        }
+      } catch {
+        healthStatus.textContent = "API: Offline";
+        healthStatus.className = "health-pill error";
+      }
+    }
+
+    async function loadCustomers(selectId) {
+      const res = await fetch("/customers");
+      const data = await res.json();
+      customerSelect.textContent = "";
+
+      data.customers.forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.id;
+        opt.textContent = c.fullName + " (" + c.email + ")";
+        customerSelect.appendChild(opt);
+      });
+
+      if (selectId) {
+        customerSelect.value = String(selectId);
+      }
+
+      if (data.customers.length > 0) {
+        updateHistoryHeading();
+        await loadRecipients(customerSelect.value);
+        await loadTransfers(customerSelect.value);
+      }
+    }
+
+    function updateHistoryHeading() {
+      const selected = customerSelect.options[customerSelect.selectedIndex];
+      const name = selected ? selected.textContent.split(" (")[0] : "";
+      historyHeading.textContent = name ? "Transfer History - " + name : "Transfer History";
+    }
+
+    async function loadRecipients(customerId, selectId) {
+      const res = await fetch("/customers/" + customerId + "/recipients");
+      const data = await res.json();
+      recipientSelect.textContent = "";
+
+      if (!data.recipients || data.recipients.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "No saved recipients (add one on the right)";
+        recipientSelect.appendChild(opt);
+        return;
+      }
+
+      data.recipients.forEach((r) => {
+        const opt = document.createElement("option");
+        opt.value = r.id;
+        opt.textContent = r.fullName + " - " + r.country;
+        recipientSelect.appendChild(opt);
+      });
+
+      if (selectId) {
+        recipientSelect.value = String(selectId);
+      }
+    }
+
+    async function loadTransfers(customerId) {
+      const status = statusFilter.value;
+      const query = status ? "?status=" + encodeURIComponent(status) : "";
+      const res = await fetch("/customers/" + customerId + "/transfers" + query);
+      const data = await res.json();
+
+      transfersBody.textContent = "";
+      transferDetail.hidden = true;
+
+      if (!data.transfers || data.transfers.length === 0) {
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 8;
+        cell.textContent = "No transfers found for this customer.";
+        row.appendChild(cell);
+        transfersBody.appendChild(row);
+        return;
+      }
+
+      data.transfers.forEach((t) => {
+        const row = document.createElement("tr");
+
+        const values = [
+          "#" + t.id,
+          t.recipientName || ("Recipient #" + t.recipientId),
+          "$" + Number(t.amount).toFixed(2),
+          "$" + Number(t.fee).toFixed(2),
+          "$" + Number(t.total).toFixed(2),
+          t.status,
+          t.createdAt.replace("T", " ").slice(0, 16)
+        ];
+
+        values.forEach((val, idx) => {
+          const td = document.createElement("td");
+          if (idx === 5) {
+            const span = document.createElement("span");
+            span.className = "badge badge-" + val;
+            span.textContent = val;
+            td.appendChild(span);
+          } else {
+            td.textContent = val;
+          }
+          row.appendChild(td);
+        });
+
+        const actionTd = document.createElement("td");
+        const viewBtn = document.createElement("button");
+        viewBtn.type = "button";
+        viewBtn.className = "btn-secondary";
+        viewBtn.textContent = "Details";
+        viewBtn.addEventListener("click", () => viewTransfer(t.id));
+        actionTd.appendChild(viewBtn);
+
+        if (t.status === "PENDING") {
+          const cancelBtn = document.createElement("button");
+          cancelBtn.type = "button";
+          cancelBtn.className = "btn-cancel";
+          cancelBtn.textContent = "Cancel";
+          cancelBtn.addEventListener("click", () => cancelTransfer(t.id));
+          actionTd.appendChild(cancelBtn);
+        }
+
+        row.appendChild(actionTd);
+        transfersBody.appendChild(row);
+      });
+    }
+
+    async function viewTransfer(transferId) {
+      const res = await fetch("/transfers/" + transferId);
+      const t = await res.json();
+      if (!res.ok) {
+        setMsg(formMessage, t.error || "Could not load transfer.", true);
+        return;
+      }
+      transferDetail.textContent = "";
+      const lines = [
+        "Transfer #" + t.id + " (" + t.status + ")",
+        "From: " + t.customerName + " (Customer #" + t.customerId + ")",
+        "To: " + t.recipientName + " (Recipient #" + t.recipientId + ")",
+        "Amount: $" + Number(t.amount).toFixed(2) + " | Fee: $" + Number(t.fee).toFixed(2) + " | Total: $" + Number(t.total).toFixed(2),
+        "Created: " + t.createdAt.replace("T", " ")
+      ];
+      lines.forEach((line) => {
+        const p = document.createElement("p");
+        p.textContent = line;
+        transferDetail.appendChild(p);
+      });
+      transferDetail.hidden = false;
+    }
+
+    async function cancelTransfer(transferId) {
+      const res = await fetch("/transfers/" + transferId + "/cancel", { method: "PATCH" });
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg(formMessage, data.error || "Could not cancel transfer.", true);
+        return;
+      }
+      setMsg(formMessage, "Transfer #" + transferId + " cancelled.", false);
+      await loadTransfers(customerSelect.value);
+    }
+
+    customerSelect.addEventListener("change", async () => {
+      setMsg(formMessage, "", false);
+      setMsg(recipientMessage, "", false);
+      updateHistoryHeading();
+      await loadRecipients(customerSelect.value);
+      await loadTransfers(customerSelect.value);
+    });
+
+    statusFilter.addEventListener("change", () => {
+      if (customerSelect.value) {
+        loadTransfers(customerSelect.value);
+      }
+    });
+
+    amountInput.addEventListener("input", updatePreview);
+
+    transferForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setMsg(formMessage, "", false);
+
+      const res = await fetch("/transfers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerId: Number(customerSelect.value),
+          recipientId: recipientSelect.value ? Number(recipientSelect.value) : null,
+          amount: amountInput.value
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg(formMessage, data.error || "Transfer failed.", true);
+        return;
+      }
+
+      setMsg(formMessage, "Transfer #" + data.id + " created (PENDING).", false);
+      await loadTransfers(customerSelect.value);
+    });
+
+    customerForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setMsg(customerMessage, "", false);
+
+      const res = await fetch("/customers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: document.getElementById("cust-name").value,
+          email: document.getElementById("cust-email").value,
+          phone: document.getElementById("cust-phone").value
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg(customerMessage, data.error || "Could not save customer.", true);
+        return;
+      }
+
+      customerForm.reset();
+      setMsg(customerMessage, "Saved customer #" + data.id + ".", false);
+      await loadCustomers(data.id);
+    });
+
+    recipientForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      setMsg(recipientMessage, "", false);
+
+      const customerId = customerSelect.value;
+      if (!customerId) {
+        setMsg(recipientMessage, "Select a customer first.", true);
+        return;
+      }
+
+      const res = await fetch("/customers/" + customerId + "/recipients", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: document.getElementById("rec-name").value,
+          phone: document.getElementById("rec-phone").value,
+          country: document.getElementById("rec-country").value
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg(recipientMessage, data.error || "Could not save recipient.", true);
+        return;
+      }
+
+      recipientForm.reset();
+      setMsg(recipientMessage, "Saved recipient #" + data.id + ".", false);
+      await loadRecipients(customerId, data.id);
+    });
+
+    updatePreview();
+    checkHealth();
+    loadCustomers().catch(() => {
+      setMsg(formMessage, "Could not load data from the API.", true);
+    });
+  </script>
+</body>
+</html>

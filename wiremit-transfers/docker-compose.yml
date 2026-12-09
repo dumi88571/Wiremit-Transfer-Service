@@ -1,0 +1,37 @@
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-wiremit_transfers}
+      MYSQL_USER: ${DOCKER_DB_USER:-wiremit}
+      MYSQL_PASSWORD: ${DOCKER_DB_PASSWORD:-wiremit_dev_pass}
+      MYSQL_ROOT_PASSWORD: ${DOCKER_ROOT_PASSWORD:-root_dev_pass}
+    ports:
+      - "${DOCKER_DB_PORT:-3306}:3306"
+    volumes:
+      - ./schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${DOCKER_ROOT_PASSWORD:-root_dev_pass}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: ${DB_NAME:-wiremit_transfers}
+      DB_USER: ${DOCKER_DB_USER:-wiremit}
+      DB_PASSWORD: ${DOCKER_DB_PASSWORD:-wiremit_dev_pass}
+    ports:
+      - "5000:5000"
+
+volumes:
+  mysql_data:
