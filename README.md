@@ -1,6 +1,6 @@
 # Wiremit Transfers Service
 
-This is the first version of the Wiremit USD transfers service, built with Python, Flask, and MySQL, along with a simple HTML and JavaScript page to create and view transfers.
+This is the first version of the Wiremit USD transfers service, built with Python, Flask and MySQL, along with a simple HTML and JavaScript page to create and view transfers.
 
 ## Where I focused and why
 
